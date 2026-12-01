@@ -9,12 +9,15 @@
   <div v-else-if="error" class="error-message">
     {{ error }}
   </div>
+  <div v-else-if="selectedEffectDetail && Object.keys(chartData).length === 0">
+    No data for the selected filters.
+  </div>
   <div class="row" v-else>
     <div v-for="(data, gff_feature) in chartData" :key="gff_feature" class="col-xl-6 col-lg-6 col-md-6 mb-6">
       <div class="card shadow-sm h-100 border-light bg-transparent">
         <div class="card-header border-light">
           <h4 class="card-title text-end fw-bold text-right mb-0">
-            Segment: {{ gffFeatureToRegion[gff_feature] }}
+            Segment: {{ gffFeatureLabel(gff_feature) }}
           </h4>
         </div>
 
@@ -39,16 +42,13 @@
 </template>
 
 <script setup>
-import {ref, onMounted, watch, computed} from 'vue';
+import {ref, onMounted, watch} from 'vue';
 import { LoadingSpinner, InfoComponent, outbreakInfoColorPalette, BarChart } from 'outbreakInfo';
-import {
-  getAnnotationsByVariantsAndAminoAcidPosition,
-  getAnnotationsByMutationsAndAminoAcidPosition,
-  buildStringQuery, getRegionToGffFeatureMappingForMutations
-} from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
+import { buildFilter, gffFeatureLabel, isCattleReference } from '../services/apiHelpers.js';
 import helpText from "../helpInfo/helpInfoText.json";
 
-const chartData = ref([]);
+const chartData = ref({});
 const isLoading = ref(false);
 const error = ref(null);
 
@@ -60,15 +60,10 @@ const props = defineProps({
   selectedEffectDetail: { type: String, default: "" }
 })
 
-const gffFeatureToRegion = ref({});
-
-async function loadData() {
-  gffFeatureToRegion.value = await getRegionToGffFeatureMappingForMutations();
-}
-
+// Keeps the cattle-reference proteins only, so the DMS references don't add duplicate HA and PB2 panels.
 function reformatAnnotationsByAminoAcidPosition(data) {
   return Object.fromEntries(
-      Object.entries(data).map(([gffFeature, siteCounts]) => [
+      Object.entries(data).filter(([gffFeature]) => isCattleReference(gffFeature)).map(([gffFeature, siteCounts]) => [
         gffFeature,
         siteCounts.map(
             d => ({
@@ -82,35 +77,31 @@ function reformatAnnotationsByAminoAcidPosition(data) {
 }
 
 async function renderChart() {
-  isLoading.value = true;
   error.value = null;
-  let resp;
+  chartData.value = {};
+  if (!props.selectedEffectDetail) return;
+
+  isLoading.value = true;
   try {
-    const q =  buildStringQuery([
+    const filter = buildFilter([
       { field: "host", value: props.selectedHost.key },
       { field: "isolation_source", value: props.selectedIsolationSource.key },
       { field: "lineage_name", value: props.selectedLineage.key },
     ]);
-    if(props.dataField === "variants") {
-      resp = await getAnnotationsByVariantsAndAminoAcidPosition(props.selectedEffectDetail, q);
-    } else if(props.dataField === "mutations") {
-      resp = await getAnnotationsByMutationsAndAminoAcidPosition(props.selectedEffectDetail, q);
-    }
+    const byAminoAcidPosition = props.dataField === "variants"
+        ? api.annotations.byVariantsAndAminoAcidPosition
+        : api.annotations.byMutationsAndAminoAcidPosition;
+    const resp = await byAminoAcidPosition({ effectDetail: props.selectedEffectDetail, filter });
     chartData.value = reformatAnnotationsByAminoAcidPosition(resp);
-    console.log(chartData.value);
   } catch (err) {
-    console.error('Error searching for annotation:', err);
-    error.value = err.message || 'Failed to find annotation. Please try again.';
-    chartData.value = [];
+    console.error('Error loading annotations by amino acid position:', err);
+    error.value = 'Failed to load data. Please try again later.';
   } finally {
     isLoading.value = false;
   }
 }
 
-onMounted(() => {
-  loadData();
-  renderChart();
-});
+onMounted(renderChart);
 
 watch(() => props.selectedHost, () => {
   renderChart();

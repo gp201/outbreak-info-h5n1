@@ -94,14 +94,9 @@
 <script setup>
 import { ref, onMounted, watch, computed } from 'vue';
 import { ScatterChart, outbreakInfoColorPalette, SelectBarChartWithBarGraph, LoadingSpinner, InfoComponent, CheckBox } from 'outbreakInfo';
-import {
-  getSampleCountByField,
-  getCountByPhenotypeScore,
-  getPhenotypeMetricMinAndMax,
-  buildStringQuery,
-  getRegionToGffFeatureMappingForMutations,
-  getRegionToGffFeatureMappingForVariants,
-} from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
+import { buildFilter, getSampleCounts } from '../services/apiHelpers.js';
+import { DMS_GFF_FEATURE } from '../constants/references.js';
 import PhenotypeMetricsByCollectionDate from './PhenotypeMetricsByCollectionDate.vue';
 import AggregatePhenotypeMetricsBySampleAndCollectionDate from "./AggregatePhenotypeMetricsBySampleAndCollectionDate.vue";
 import PhenotypicMetricNamesMultiSelect from "./PhenotypicMetricNamesMultiSelect.vue";
@@ -133,29 +128,14 @@ function getAxesAttributes(phenotypeScore, attribute) {
 
 const isolationSourceData = ref([]);
 const selectedIsolationSource = ref({key: null, value: null});
-const regionMapping = ref({});
 
 const props = defineProps({
   dataField: { type: String, default: "variants" },
   title: { type: String, default: "Host-level" }
 })
 
-// Looks up the protein accession for a given segment name (e.g. "HA", "PB2")
-// from the region mapping returned by the API.
-const getRegionForSegment = (segmentName) => {
-  const entry = Object.entries(regionMapping.value).find(([, v]) => v === segmentName);
-  return entry ? entry[0] : null;
-}
-
-const currentRegion = computed(() => {
-  const region = selectedPhenotypeScore.value === 'mutdiffsel'
-        ? getRegionForSegment('PB2')
-        : getRegionForSegment('HA');
-    if (!region && !error.value) {
-      error.value = 'Unable to determine genomic region for the selected phenotype metric.';
-    }
-    return region;
-});
+// The phenotype data sits on one reference per segment: PB2 for mutdiffsel, HA for every other metric.
+const currentRegion = computed(() => DMS_GFF_FEATURE[selectedPhenotypeScore.value === 'mutdiffsel' ? 'PB2' : 'HA']);
 
 const hostBarSelected = (item) => {
   selectedHost.value = item;
@@ -166,12 +146,14 @@ const isolationSourceBarSelected = (item) => {
 }
 
 async function getCountByPhenotypeScoreFilterByHostAndIsolationSource(region, phenotypeScore, host, isolationSource, dataField) {
-  const q = buildStringQuery([
+  const filter = buildFilter([
     { field: "host", value: host},
     { field: "isolation_source", value: isolationSource }
   ]);
-  const res = await getCountByPhenotypeScore(region, phenotypeScore, q, dataField);
+  const res = await api[dataField].countByPhenotypeScore({ region, metric: phenotypeScore, filter });
   return res.map(item => ({
+    key: item.ref_aa + item.position_aa + item.alt_aa,
+    phenotypeScore: item.pheno_value,
     h3Site: phenotypeScore !== 'mutdiffsel'
       ? convertSiteHANumbering(item.position_aa, "sequential_site", "reference_site")
       : null,
@@ -181,30 +163,26 @@ async function getCountByPhenotypeScoreFilterByHostAndIsolationSource(region, ph
 
 async function loadHostAndIsolationSourceData(){
   isLoadingSelectData.value = true;
-  try {
-    [hostData.value, isolationSourceData.value] = await Promise.all([
-        getSampleCountByField("host"),
-        getSampleCountByField("isolation_source")
-    ]);
-  } catch (err) {
-    console.error('Error loading host and isolation source data', err);
-  } finally {
-    isLoadingSelectData.value = false;
-  }
+  [hostData.value, isolationSourceData.value] = await Promise.all([getSampleCounts("host"), getSampleCounts("isolation_source")]);
+  isLoadingSelectData.value = false;
 }
 
 async function loadData() {
   chartData.value = [];
-  if(selectedPhenotypeScore.value === null || !currentRegion.value){
+  error.value = null;
+  if(selectedPhenotypeScore.value === null){
     return;
   }
   isLoadingChart.value = true;
-  error.value = null;
 
   try {
     [chartData.value, phenotypeMetricMinAndMax.value] = await Promise.all([
       getCountByPhenotypeScoreFilterByHostAndIsolationSource(currentRegion.value, selectedPhenotypeScore.value, selectedHost.value.key, selectedIsolationSource.value.key, props.dataField),
-      getPhenotypeMetricMinAndMax(selectedPhenotypeScore.value)
+      // Without the range the chart still draws, with an automatic x axis.
+      api.phenotypeMetricValues.minAndMaxValues({ phenotypeMetricName: selectedPhenotypeScore.value }).catch(err => {
+        console.error('Error loading phenotype metric range:', err);
+        return [null, null];
+      })
     ]);
   } catch (err) {
     console.error('Error loading DMS data:', err);
@@ -215,19 +193,7 @@ async function loadData() {
   }
 }
 
-async function loadRegionMapping() {
-  try {
-    regionMapping.value = props.dataField === 'mutations'
-      ? await getRegionToGffFeatureMappingForMutations()
-      : await getRegionToGffFeatureMappingForVariants();
-  } catch (err) {
-    console.error('Error loading region mapping:', err);
-    error.value = 'Failed to load region mapping. Data cannot be loaded at this time.';
-  }
-}
-
-onMounted(async () => {
-  await loadRegionMapping();
+onMounted(() => {
   loadHostAndIsolationSourceData();
   loadData();
 });

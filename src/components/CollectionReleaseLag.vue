@@ -1,5 +1,10 @@
 <template>
+  <div v-if="isLoading">
+    <LoadingSpinner />
+  </div>
+  <div v-else-if="error">{{ error }}</div>
   <TimeSeriesPointRangeChart
+      v-else
       :data="chartData"
       :isPreBinned="true"
       binInterval="month"
@@ -18,16 +23,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { TimeSeriesPointRangeChart, LoadingSpinner } from 'outbreakInfo';
-import {onMounted} from "vue";
-import { getSampleCollectionReleaseLag } from "../services/munninService.js";
+import { api } from "../services/apiClient.js";
 
 const chartData = ref([]);
+const isLoading = ref(false);
+const error = ref<string | null>(null);
 
 async function loadData() {
-  const res = await getSampleCollectionReleaseLag();
-  chartData.value = res.filter(obj => obj.lag_median > 0);
+  isLoading.value = true;
+  error.value = null;
+
+  try {
+    // 366 days is what the old endpoint used by default; samples with a wider collection window are left out.
+    const res = await api.samples.collectionReleaseLag({ maxSpanDays: 366 });
+    chartData.value = res.filter(obj => obj.lag_median > 0);
+  } catch (err) {
+    console.error('Error loading collection-release lag:', err);
+    error.value = 'Failed to load data. Please try again later.';
+  } finally {
+    isLoading.value = false;
+  }
 }
 
 onMounted(loadData);

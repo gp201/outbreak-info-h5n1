@@ -10,10 +10,10 @@
   <div v-if="isLoading" class="loading">
     <LoadingSpinner />
   </div>
-  <div v-if="error">
+  <div v-else-if="error">
     {{ error }}
   </div>
-  <div class="container-fluid">
+  <div v-else class="container-fluid">
     <div class="row">
       <div v-for="(data, gene) in chartData" :key="gene" class="col-xl-6 col-lg-6 col-md-6 mb-6">
         <div class="card shadow-sm h-100 border-light bg-transparent">
@@ -49,7 +49,8 @@
 <script setup>
 import {computed, onMounted, ref} from 'vue';
 import { BarChart, LoadingSpinner, InfoComponent } from 'outbreakInfo';
-import { getLineageMutationProfile } from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
+import { isCattleReference } from '../services/apiHelpers.js';
 import LineageMultiSelect from "./LineageMultiSelect.vue";
 import helpText from "../helpInfo/helpInfoText.json";
 
@@ -77,6 +78,19 @@ const selectedLineages = computed(() => {
   return selectedLineagesObjects.value.map(lineage => lineage.value);
 })
 
+// One lineage's substitution spectrum, keyed by segment: { HA: [{ key: "A->C", value, lineage, ... }] }, where value
+// is the substitution's share of the segment's substitutions. Keeps the cattle-reference segments only, so the DMS
+// references don't add duplicate HA and PB2 panels.
+async function getLineageMutationProfile(lineage, lineageSystemName) {
+  const rows = await api.lineages.mutationProfile({ lineage, lineageSystemName });
+  const bySegment = {};
+  for (const row of rows.filter(row => isCattleReference(row.region))) {
+    // "HA|PP755589.1|A/cattle/…" -> "HA"
+    (bySegment[row.region.split('|')[0]] ??= []).push({ ...row, lineage, key: `${row.ref_nt}->${row.alt_nt}`, value: row.prevalence });
+  }
+  return bySegment;
+}
+
 function mergeMutationProfiles(data) {
   const merged = {};
   for (const d of data) {
@@ -94,6 +108,7 @@ function mergeMutationProfiles(data) {
 
 async function getAllMutationProfiles(){
   isLoading.value = true;
+  error.value = null;
   chartData.value = [];
   try {
     let res = await Promise.all(selectedLineages.value.map(lineage => getLineageMutationProfile(lineage.lineage_name, lineage.lineage_system_name)));

@@ -126,12 +126,8 @@
 <script setup>
 import {ref, onMounted, watch, computed} from 'vue';
 import { SelectBarChartWithBarGraph, MultiSelectComponent, InfoComponent, TimeSeriesBarChart, LoadingSpinner, outbreakInfoColorPalette, TagComponent, CollapseWrapper } from 'outbreakInfo';
-import {
-  getAnnotationsByVariantsAndCollectionDate,
-  getAnnotationsByMutationsAndCollectionDate,
-  getAllAnnotationEffects,
-  buildStringQuery, getLineageCountBySample, getSampleCountByField
-} from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
+import { buildFilter, getSampleCounts } from '../services/apiHelpers.js';
 import helpText from "../helpInfo/helpInfoText.json";
 import { defaultValues } from "../constants/labels.js";
 import AnnotationsByAminoAcidPosition from "./AnnotationsByAminoAcidPosition.vue";
@@ -160,7 +156,6 @@ const props = defineProps({
 
 const hostData = ref([]);
 const isolationSourceData = ref([]);
-const isLoadingChart = ref(false);
 const lineageCountData = ref([]);
 const selectedHost = ref({key: null, value: null});
 const selectedIsolationSource = ref({key: null, value: null});
@@ -179,52 +174,57 @@ const lineageBarSelected = (item) => {
   selectedLineage.value = item;
 }
 
+// Sample counts per USDA GenoFLU lineage, as [{ key, value }] for the lineage filter chart.
 async function getLineageCountsAndReformat() {
-  let res = await getLineageCountBySample();
-  return res.filter(item => item.lineage_system === "usda_genoflu").map(item => ({
-    key: item.lineage,
-    value: item.count
-  }))
-}
-
-async function loadHostAndIsolationSourceData(){
-  isLoadingChart.value = true;
   try {
-    [hostData.value, isolationSourceData.value, lineageCountData.value] = await Promise.all([
-      getSampleCountByField("host"),
-      getSampleCountByField("isolation_source"),
-      getLineageCountsAndReformat()
-    ]);
+    const res = await api.samples.count({ groupBy: "lineage" });
+    return res.filter(item => item.lineage_system === "usda_genoflu").map(item => ({
+      key: item.lineage,
+      value: item.count
+    }));
   } catch (err) {
-    console.error('Error loading host and isolation source data', err);
-  } finally {
-    isLoadingChart.value = false;
+    console.error('Error loading lineage counts', err);
+    return [];
   }
 }
 
+async function loadHostAndIsolationSourceData(){
+  [hostData.value, isolationSourceData.value, lineageCountData.value] = await Promise.all([
+    getSampleCounts("host"),
+    getSampleCounts("isolation_source"),
+    getLineageCountsAndReformat()
+  ]);
+}
+
 async function loadData() {
-  let resp = await getAllAnnotationEffects();
-  allAnnotationEffects.value = resp.map(effect => ({
-    label: effect,
-    value: effect,
-  }));
+  try {
+    const effects = await api.annotations.effects();
+    allAnnotationEffects.value = effects.map(effect => ({
+      label: effect,
+      value: effect,
+    }));
+  } catch (err) {
+    console.error('Error loading annotation effects', err);
+  }
 }
 
 async function renderChart() {
-  isLoading.value = true;
   error.value = null;
-  let resp;
+  chartData.value = [];
+  chartDataCounts.value = [];
+  if (!selectedEffectDetail.value) return;
+
+  isLoading.value = true;
   try {
-    const q =  buildStringQuery([
-      { field: "host", value: selectedHost.key },
-      { field: "isolation_source", value: selectedIsolationSource.key },
-      { field: "lineage_name", value: selectedLineage.key },
+    const filter = buildFilter([
+      { field: "host", value: selectedHost.value.key },
+      { field: "isolation_source", value: selectedIsolationSource.value.key },
+      { field: "lineage_name", value: selectedLineage.value.key },
     ]);
-    if(props.dataField === "variants") {
-      resp = await getAnnotationsByVariantsAndCollectionDate(selectedEffectDetail.value, q);
-    } else if(props.dataField === "mutations") {
-      resp = await getAnnotationsByMutationsAndCollectionDate(selectedEffectDetail.value, q);
-    }
+    const byCollectionDate = props.dataField === "variants"
+        ? api.annotations.byVariantsAndCollectionDate
+        : api.annotations.byMutationsAndCollectionDate;
+    const resp = await byCollectionDate({ effectDetail: selectedEffectDetail.value, dateBin: "month", maxSpanDays: 31, filter });
     chartData.value = resp.flatMap(({ date, proportion }) => [
       { key: date, value: proportion ,       group: selectedEffectDetail.value},
       { key: date, value: 1 - proportion,   group:  "Not annotated with " + selectedEffectDetail.value}
@@ -234,10 +234,8 @@ async function renderChart() {
       { key: date, value: n_total - n,   group:  "Not annotated with " + selectedEffectDetail.value}
     ])
   } catch (err) {
-    console.error('Error searching site:', err);
-    error.value = err.message || 'Failed to search for site. Please try again.';
-    chartData.value = [];
-    chartDataCounts.value = [];
+    console.error('Error loading annotations by collection date:', err);
+    error.value = 'Failed to load data. Please try again later.';
   } finally {
     isLoading.value = false;
   }

@@ -14,7 +14,7 @@
 <script setup>
 import { MultiSelectComponent } from 'outbreakInfo';
 import {onMounted, ref} from "vue";
-import { getLineagesByLineageSystem} from "../services/munninService.js";
+import { api } from "../services/apiClient.js";
 
 const props = defineProps({
   multiple: { type: Boolean, default: true },
@@ -26,7 +26,12 @@ const emit = defineEmits(['lineagesSelectedButtonClick', 'update:modelValue']);
 const allLineages = ref([]);
 
 async function getAllLineages(lineage_system_name){
-  const resp = await getLineagesByLineageSystem(lineage_system_name);
+  let resp = [];
+  try {
+    resp = await api.lineages.list({ lineageSystemName: lineage_system_name });
+  } catch (error) {
+    console.error(`Error fetching ${lineage_system_name} lineages`, error);
+  }
   return resp.map(lineage => ({
     label: lineage.lineage_name,
     value: {

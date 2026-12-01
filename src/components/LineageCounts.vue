@@ -12,7 +12,7 @@
       <div v-if="isLoadingChart" class="loading">
         <LoadingSpinner />
       </div>
-      <div v-else-if="error" class="error">{{ error }}</div>
+      <div v-else-if="monthlyError" class="error">{{ monthlyError }}</div>
       <TimeSeriesBarChart
           v-else
           :data="lineageCountsByDateBinResults"
@@ -102,13 +102,8 @@
 <script setup>
 import {ref, onMounted, watch} from 'vue';
 import { BarChart, outbreakInfoColorPalette, SelectBarChartWithBarGraph, PointRangeChart, LoadingSpinner, TimeSeriesBarChart, TabsWrapper, InfoComponent } from 'outbreakInfo';
-import {
-  buildStringQuery,
-  getLineageCountByDateBin,
-  getLineageCountBySample,
-  getLineageSummaryStatsBySample,
-  getSampleCountByField
-} from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
+import { buildFilter, getSampleCounts } from '../services/apiHelpers.js';
 import helpText from "../helpInfo/helpInfoText.json";
 
 const transformedData = ref({});
@@ -116,6 +111,7 @@ const transformedStats = ref({});
 const isLoadingChart = ref(false);
 const isLoadingSelectData = ref(false);
 const error = ref(null);
+const monthlyError = ref(null);
 const hostData = ref([]);
 const selectedHost = ref({key: null, value: null});
 const lineageSystemLabels = ref({ //TODO: Store system label in API
@@ -172,59 +168,70 @@ async function getLineageData(){
 }
 
 async function getLineageStatsFilterByHostAndIsolationSource(host, isolationSource, summaryStats = false) {
-  const q = buildStringQuery([
+  const filter = buildFilter([
     { field: "host", value: host },
     { field: "isolation_source", value: isolationSource }
   ]);
-  if(summaryStats)
-    return getLineageSummaryStatsBySample(q);
-  return getLineageCountBySample(q);
+  if(summaryStats) {
+    // The abundance ranges are extra detail: without them the lineage counts still show.
+    return api.lineages.abundance({ summary: true, filter }).catch(err => {
+      console.error('Error loading lineage abundance summary stats:', err);
+      return [];
+    });
+  }
+  return api.samples.count({ groupBy: "lineage", filter });
 }
 
+// Monthly sample counts per USDA GenoFLU lineage, as [{ key: month, value: count, group: lineage }].
 async function getLineageCountByDateBinByHostAndIsolationSource(host, isolationSource) {
-  let q = buildStringQuery([
+  const filter = buildFilter([
     { field: "host", value: host },
     { field: "isolation_source", value: isolationSource }
   ]);
-  return getLineageCountByDateBin(q);
+  // month -> lineage system -> lineage -> count
+  const counts = await api.samples.count({ groupBy: "lineage,collection_date", dateBin: "month", maxSpanDays: 30, filter });
+  return Object.entries(counts).flatMap(([date, lineageSystems]) =>
+    Object.entries(lineageSystems.usda_genoflu ?? {}).map(([lineage, count]) => ({ key: date, value: count, group: lineage }))
+  );
 }
 
 async function loadHostAndIsolationSourceData(){
   isLoadingSelectData.value = true;
-  try {
-    [hostData.value, isolationSourceData.value] = await Promise.all([
-      getSampleCountByField("host"),
-      getSampleCountByField("isolation_source")
-    ]);
-  } catch (err) {
-    console.error('Error loading host and isolation source data', err);
-  } finally {
-    isLoadingSelectData.value = false;
-  }
+  [hostData.value, isolationSourceData.value] = await Promise.all([getSampleCounts("host"), getSampleCounts("isolation_source")]);
+  isLoadingSelectData.value = false;
 }
 
-async function loadData() {
-  isLoadingChart.value = true;
+// Each chart has its own error, so a failed request only blanks its own chart.
+async function loadLineageCounts() {
   error.value = null;
-
   try {
-    let data, stats;
-    [[data, stats], lineageCountsByDateBinResults.value] = await Promise.all([
-        getLineageData(),
-        getLineageCountByDateBinByHostAndIsolationSource(selectedHost.value.key, selectedIsolationSource.value.key)
-    ])
-    transformedData.value = data;
-    transformedStats.value = stats;
-
-    if (transformedData.value.length === 0) {
+    [transformedData.value, transformedStats.value] = await getLineageData();
+    if (Object.keys(transformedData.value).length === 0) {
       error.value = 'No data found for the selected filters';
     }
   } catch (err) {
     console.error('Error loading lineage counts:', err);
     error.value = 'Failed to load data. Please try again later.';
-  } finally {
-    isLoadingChart.value = false;
   }
+}
+
+async function loadLineageCountsByMonth() {
+  monthlyError.value = null;
+  try {
+    lineageCountsByDateBinResults.value = await getLineageCountByDateBinByHostAndIsolationSource(selectedHost.value.key, selectedIsolationSource.value.key);
+    if (lineageCountsByDateBinResults.value.length === 0) {
+      monthlyError.value = 'No data found for the selected filters';
+    }
+  } catch (err) {
+    console.error('Error loading lineage counts by month:', err);
+    monthlyError.value = 'Failed to load data. Please try again later.';
+  }
+}
+
+async function loadData() {
+  isLoadingChart.value = true;
+  await Promise.all([loadLineageCounts(), loadLineageCountsByMonth()]);
+  isLoadingChart.value = false;
 }
 
 onMounted(() => {

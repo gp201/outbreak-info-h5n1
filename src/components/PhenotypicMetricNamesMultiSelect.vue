@@ -14,7 +14,7 @@
 <script setup>
 import { MultiSelectComponent } from 'outbreakInfo';
 import {onMounted, ref} from "vue";
-import { getPhenotypeMetrics } from "../services/munninService.js";
+import { api } from "../services/apiClient.js";
 import { phenotypeMetricLabels } from "../constants/labels.js";
 
 const props = defineProps({
@@ -28,7 +28,12 @@ const emit = defineEmits(['update:modelValue', 'phenotypeSelectedButtonClick']);
 const phenotypes = ref([]);
 
 async function getSelectPhenotypeMetrics(){
-  const resp = await getPhenotypeMetrics();
+  let resp = [];
+  try {
+    resp = await api.phenotypeMetrics.list();
+  } catch (error) {
+    console.error(`Error fetching phenotype metrics`, error);
+  }
   return resp.filter(
       phenotype => phenotype.name in phenotypeMetricLabels
   ).map(phenotype => ({

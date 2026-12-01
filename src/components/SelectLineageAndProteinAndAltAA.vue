@@ -4,7 +4,7 @@
       <LineageMultiSelect :multiple="false" :showButton="false" v-model="selectedLineageObject" />
     </div>
     <div class="col col-md-4">
-      <GffFeatureMultiSelect v-model="selectedGffFeatureObject" :serviceFunction="props.serviceFunction"/>
+      <GffFeatureMultiSelect v-model="selectedGffFeatureObject" />
     </div>
   </div>
   <div class="row">
@@ -35,14 +35,6 @@ import LineageMultiSelect from "./LineageMultiSelect.vue";
 import { TextInput, ButtonComponent } from 'outbreakInfo';
 import { ref, computed } from "vue";
 import GffFeatureMultiSelect from "./GffFeatureMultiSelect.vue";
-import {getRegionToGffFeatureMappingForVariants} from "../services/munninService";
-
-const props = defineProps({
-  serviceFunction: {
-    type: Function,
-    default: getRegionToGffFeatureMappingForVariants
-  },
-});
 
 const selectedLineageObject = ref({
   label: '',

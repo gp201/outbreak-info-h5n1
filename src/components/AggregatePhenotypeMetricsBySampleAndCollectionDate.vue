@@ -7,7 +7,7 @@
     <div v-if="isLoading">
       <LoadingSpinner />
     </div>
-
+    <div v-else-if="error">{{ error }}</div>
     <div v-else-if="chartData.length > 0" class="chart-wrapper mt-3">
       <TimeSeriesPointRangeChart
           :data="chartData"
@@ -32,15 +32,14 @@
 <script setup>
 import {computed, onMounted, ref, watch} from 'vue';
 import { TimeSeriesPointRangeChart, LoadingSpinner, InfoComponent, outbreakInfoColorPalette } from 'outbreakInfo';
-import {
-  getAggregatePhenotypeMetricValuesForVariantsBySampleAndCollectionDate,
-  getAggregatePhenotypeMetricValuesForMutationsBySampleAndCollectionDate, buildStringQuery,
-} from "../services/munninService.js";
+import { api } from "../services/apiClient.js";
+import { buildFilter } from "../services/apiHelpers.js";
 import helpText from "../helpInfo/helpInfoText.json";
 import {phenotypeMetricLabels} from "../constants/labels.js";
 
 const chartData = ref([])
 const isLoading = ref(false);
+const error = ref(null);
 
 const props = defineProps({
   dataField: { type: String, default: "variants" },
@@ -51,29 +50,34 @@ const props = defineProps({
 
 const selectedPhenotypeScoreLabel = computed(() => phenotypeMetricLabels[props.selectedPhenotypeScore] || props.selectedPhenotypeScore);
 
-async function getAggregatePhenotypeMetricValuesForDataFieldBySampleAndCollectionDate(dataField, phenotypeMetricName, q) {
-  if(dataField === "variants") {
-    return await getAggregatePhenotypeMetricValuesForVariantsBySampleAndCollectionDate(phenotypeMetricName, q);
-  } else if (dataField === "mutations") {
-    return await getAggregatePhenotypeMetricValuesForMutationsBySampleAndCollectionDate(phenotypeMetricName, q);
-  }
-  return [];
-}
-
 async function loadData() {
   if (isLoading.value) return;
 
   chartData.value = [];
+  error.value = null;
   if (props.selectedPhenotypeScore !== "" && props.selectedPhenotypeScore !== null) {
-    const q = buildStringQuery([
+    const pmv = api.phenotypeMetricValues;
+    const aggregateBySampleAndCollectionDate = props.dataField === "mutations"
+        ? pmv.forMutationsAggregateBySampleAndCollectionDate
+        : pmv.forVariantsAggregateBySampleAndCollectionDate;
+    const filter = buildFilter([
       { field: "host", value: props.selectedHost.key },
       { field: "isolation_source", value: props.selectedIsolationSource.key }
     ]);
     isLoading.value = true;
-    chartData.value = await getAggregatePhenotypeMetricValuesForDataFieldBySampleAndCollectionDate(props.dataField,
-        props.selectedPhenotypeScore,
-        q);
-    isLoading.value = false;
+    try {
+      chartData.value = await aggregateBySampleAndCollectionDate({
+        phenotypeMetricName: props.selectedPhenotypeScore,
+        dateBin: "month",
+        maxSpanDays: 31,
+        filter
+      });
+    } catch (err) {
+      console.error('Error loading aggregate phenotype values:', err);
+      error.value = 'Failed to load data. Please try again later.';
+    } finally {
+      isLoading.value = false;
+    }
   }
 }
 
