@@ -24,13 +24,14 @@ export async function getCattleGffFeatures() {
   return gffFeatures.filter(isCattleReference);
 }
 
-// [{ field, value }] -> "host=cattle ^ isolation_source=milk", skipping empty values. Values go into Muninn's filter
+// [{ field, value }] -> "host=cattle ^ isolation_source=milk", skipping empty values, or undefined when every value is
+// empty: Muninn rejects an empty filter, and the client leaves undefined params out. Values go into Muninn's filter
 // language as-is, so they must not contain its operators (^ | ! ( )); GFF and region names do, so never pass those.
 export function buildFilter(fields, sep = " ^ ") {
-  return fields
+  const terms = fields
     .filter(({ value }) => value !== null && value !== undefined && value !== "")
-    .map(({ field, value }) => `${field}=${value}`)
-    .join(sep);
+    .map(({ field, value }) => `${field}=${value}`);
+  return terms.length > 0 ? terms.join(sep) : undefined;
 }
 
 // samples.count({ groupBy: <column> }) result { value: count } -> [{ key, value }], largest first, optionally the top

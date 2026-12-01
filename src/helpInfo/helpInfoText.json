@@ -1,5 +1,5 @@
 {
-  "referenceDetails": "All mutations have been called against the <a href=\"https://www.ncbi.nlm.nih.gov/nuccore/?term=A/cattle/Texas/24-008749-003/2024\" target=\"_blank\">A/cattle/Texas/24-008749-003/2024</a>. Further details can be found at our <a href=\"https://github.com/andersen-lab/avian-influenza/\" target=\"_blank\">data source<a/>.",
+  "referenceDetails": "Mutations here are called against the reference the phenotype was measured on: <a href=\"https://www.ncbi.nlm.nih.gov/nuccore/?term=A/American_Wigeon/South_Carolina/USDA-000345-001/2021\" target=\"_blank\">A/American_Wigeon/South_Carolina/USDA-000345-001/2021</a> for HA, and <a href=\"https://www.ncbi.nlm.nih.gov/nuccore/CY018884.1\" target=\"_blank\">A/green-winged_teal/Ohio/175/1986</a> for PB2. Further details can be found at our <a href=\"https://github.com/andersen-lab/avian-influenza/\" target=\"_blank\">data source</a>.",
   "mutationSurveillance": {
     "hostLevel": "Mutations at the host-level are also called <b>intrahost variants</b>. These are mutations that occur at a given frequency (0 - 1) within a given sample.",
     "populationLevel": "Mutations at the population-level are those identified in the consensus genomes.",
