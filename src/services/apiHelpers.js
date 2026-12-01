@@ -48,8 +48,9 @@ export async function getSampleCounts(groupBy) {
   }
 }
 
-// Muninn reports "no change" (ref = alt) and ambiguous "X" calls next to real amino-acid changes, and
-// variants:freqByCollectionDate leaves both out, so the mutation charts drop them to match.
+// Muninn reports "no change" (ref = alt) and ambiguous "X" calls next to real amino-acid changes. Which of the two an
+// endpoint returns varies: variants:freqByCollectionDate drops ref = alt but keeps X, mutations:count keeps both. The
+// charts apply this to every response, so they agree with each other and with the live site.
 export function isRealChange(ref, alt) {
   return ref !== alt && alt !== "X";
 }

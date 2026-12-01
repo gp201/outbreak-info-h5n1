@@ -74,14 +74,23 @@ const variantFrequencyOverTime = ref([]);
 const mutationCountOverTime = ref([]);
 const xTicksMinMax = ref([null, null]);
 
-// The first and last month either chart covers, as Dates, so both share an x axis. Months look like "2024-03".
+// "2024-03" -> that month's first day, local time. Both charts place their bins in local time, so building these in
+// UTC would shift every edge by the timezone offset.
+function monthStart(month) {
+  const [year, monthOfYear] = month.split("-").map(Number);
+  return new Date(year, monthOfYear - 1, 1);
+}
+
+// The x range both charts share: the first month either one covers, and the start of the month after the last. A bar
+// covers its whole month, so ending at the last month's first day would draw it outside the chart.
 function getMinAndMaxDate(months1, months2) {
   const combined = [...months1, ...months2];
   if (combined.length === 0) {
     return [null, null];
   }
-  return [new Date(combined.reduce((a, b) => a < b ? a : b) + "-01"),
-          new Date(combined.reduce((a, b) => a > b ? a : b) + "-01")];
+  const last = monthStart(combined.reduce((a, b) => a > b ? a : b));
+  return [monthStart(combined.reduce((a, b) => a < b ? a : b)),
+          new Date(last.getFullYear(), last.getMonth() + 1, 1)];
 }
 
 // Muninn's filter language has no quoting, so a GFF name (it holds | and brackets) can't go in a filter. Ask for the
@@ -128,6 +137,7 @@ async function getVariantFrequenciesByMonth(selectedSite) {
   return rows
       .filter(row => row.gff_feature === selectedSite.gffFeature
           && String(row.position_aa) === selectedSite.site
+          && isRealChange(row.ref_aa, row.alt_aa)
           && (!selectedSite.altAA || row.alt_aa === selectedSite.altAA))
       .map(row => ({ ...row, group: row.ref_aa + row.position_aa + row.alt_aa }));
 }
