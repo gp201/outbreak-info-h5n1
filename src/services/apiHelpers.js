@@ -34,11 +34,16 @@ export function buildFilter(fields, sep = " ^ ") {
   return terms.length > 0 ? terms.join(sep) : undefined;
 }
 
-// samples.count({ groupBy: <column> }) result { value: count } -> [{ key, value }], largest first, optionally the top
-// `size`.
-export function sortedCounts(counts, size = null) {
-  const rows = Object.entries(counts)
-    .map(([key, value]) => ({ key, value }))
-    .sort((a, b) => b.value - a.value);
-  return size === null ? rows : rows.slice(0, size);
+// Sample counts per value of a column (e.g. "host"), largest first, as [{ key, value }] for the bar charts. Logs and
+// returns [] on failure, so one failed chart doesn't empty the others.
+export async function getSampleCounts(groupBy) {
+  try {
+    const counts = await api.samples.count({ groupBy });
+    return Object.entries(counts)
+      .map(([key, value]) => ({ key, value }))
+      .sort((a, b) => b.value - a.value);
+  } catch (error) {
+    console.error(`Error loading ${groupBy} counts`, error);
+    return [];
+  }
 }

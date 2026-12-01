@@ -95,7 +95,7 @@
 import { ref, onMounted, watch, computed } from 'vue';
 import { ScatterChart, outbreakInfoColorPalette, SelectBarChartWithBarGraph, LoadingSpinner, InfoComponent, CheckBox } from 'outbreakInfo';
 import { api } from '../services/apiClient.js';
-import { buildFilter, sortedCounts } from '../services/apiHelpers.js';
+import { buildFilter, getSampleCounts } from '../services/apiHelpers.js';
 import { DMS_GFF_FEATURE } from '../constants/references.js';
 import PhenotypeMetricsByCollectionDate from './PhenotypeMetricsByCollectionDate.vue';
 import AggregatePhenotypeMetricsBySampleAndCollectionDate from "./AggregatePhenotypeMetricsBySampleAndCollectionDate.vue";
@@ -163,14 +163,7 @@ async function getCountByPhenotypeScoreFilterByHostAndIsolationSource(region, ph
 
 async function loadHostAndIsolationSourceData(){
   isLoadingSelectData.value = true;
-  // Each count fails on its own, so one bad request doesn't empty both bar charts.
-  const countBy = (groupBy) => api.samples.count({ groupBy }).catch(err => {
-    console.error(`Error loading ${groupBy} counts`, err);
-    return {};
-  });
-  const [hostCounts, isolationSourceCounts] = await Promise.all([countBy("host"), countBy("isolation_source")]);
-  hostData.value = sortedCounts(hostCounts);
-  isolationSourceData.value = sortedCounts(isolationSourceCounts);
+  [hostData.value, isolationSourceData.value] = await Promise.all([getSampleCounts("host"), getSampleCounts("isolation_source")]);
   isLoadingSelectData.value = false;
 }
 
