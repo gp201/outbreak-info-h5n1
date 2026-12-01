@@ -23,7 +23,7 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { TimeSeriesBarChart, outbreakInfoColorPalette, LoadingSpinner } from 'outbreakInfo';
-import { getSampleReleaseDate } from '../services/munninService.js';
+import { api } from '../services/apiClient.js';
 
 const chartData = ref([]);
 const isLoading = ref(false);
@@ -34,28 +34,16 @@ async function loadData() {
   error.value = null;
   
   try {
-    const rawData = await getSampleReleaseDate();
-    
-    // Group the data by day to smooth the chart
-    const groupedByDay = {};
-    
-    rawData.forEach(item => {
-      // Extract just the date part (YYYY-MM-DD)
-      const dateObj = new Date(item.key);
-      const dateKey = dateObj.toISOString().split('T')[0];
-      
-      if (!groupedByDay[dateKey]) {
-        groupedByDay[dateKey] = 0;
-      }
-      groupedByDay[dateKey] += item.value;
-    });
-    
-    // Convert back to array format
-    chartData.value = Object.entries(groupedByDay).map(([key, value]) => ({
-      key: new Date(key),
-      value: value
-    })).sort((a, b) => a.key - b.key);
-    
+    // Samples per UTC release day, keyed "<bin end>/<bin start>", e.g.
+    // "2023-07-01 00:00:00+00:00/2023-06-30 00:00:00+00:00". The earlier date is the release day. Samples without a
+    // release date come back as "None/None" and are dropped.
+    const counts = await api.samples.count({ groupBy: 'release_date', dateBin: 'day' });
+
+    chartData.value = Object.entries(counts).map(([bin, value]) => ({
+      key: new Date(bin.split('/').sort()[0].slice(0, 10)),
+      value
+    })).filter(row => !isNaN(row.key)).sort((a, b) => a.key - b.key);
+
   } catch (err) {
     console.error('Error loading release date data:', err);
     error.value = 'Failed to load data. Please try again later.';
