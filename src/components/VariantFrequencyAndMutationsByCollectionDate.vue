@@ -3,7 +3,7 @@
   <div class="container-fluid">
     <div class="row">
       <div class="col col-md-12 mt-3">
-        <SelectLineageAndProteinAndAltAA @selectSite="loadChart" :serviceFunction="getRegionToGffFeatureMappingForMutationsAndVariants" />
+        <SelectLineageAndProteinAndAltAA @selectSite="loadChart" />
       </div>
     </div>
 
@@ -64,7 +64,6 @@ import { TimeSeriesPointRangeChart, TimeSeriesBarChart, LoadingSpinner } from 'o
 import {
   getVariantFrequencyByCollectionDate,
   getMutationCountByDateBin,
-  getRegionToGffFeatureMappingForMutationsAndVariants
 } from '../services/munninService.js';
 import SelectLineageAndProteinAndAltAA from "./SelectLineageAndProteinAndAltAA.vue";
 
