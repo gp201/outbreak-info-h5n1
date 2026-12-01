@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "d3": "^7.9.0",
+    "outbreak-info-api": "github:outbreak-info/js-outbreak-api#7d703499e861024e39048808933e22fc33d590e5",
     "sass": "^1.89.2",
     "vue": "^3.5.13",
     "vue-gtag": "^3.5.2"
