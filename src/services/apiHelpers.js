@@ -47,3 +47,9 @@ export async function getSampleCounts(groupBy) {
     return [];
   }
 }
+
+// Muninn reports "no change" (ref = alt) and ambiguous "X" calls next to real amino-acid changes, and
+// variants:freqByCollectionDate leaves both out, so the mutation charts drop them to match.
+export function isRealChange(ref, alt) {
+  return ref !== alt && alt !== "X";
+}
